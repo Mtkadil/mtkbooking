@@ -54,7 +54,8 @@ export function initGoogleAuth(
 export async function signInWithGoogleWorkspace(): Promise<{
   user: User;
   accessToken: string;
-}> {
+} | null> {
+  if (isSigningIn) return null;
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, provider);
@@ -66,6 +67,33 @@ export async function signInWithGoogleWorkspace(): Promise<{
     }
     cachedAccessToken = credential.accessToken;
     return { user: result.user, accessToken: cachedAccessToken };
+  } catch (err: unknown) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request'
+    ) {
+      return null;
+    }
+    if (code === 'auth/popup-blocked') {
+      throw new Error(
+        'Finestra popup bloccata dal browser. Consenti i popup per questo sito e riprova.'
+      );
+    }
+    if (code === 'auth/network-request-failed') {
+      throw new Error(
+        'Errore di rete durante l’accesso con Google. Controlla la connessione e riprova.'
+      );
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error(
+        'Questo dominio non è autorizzato per l’autenticazione Google in Firebase.'
+      );
+    }
+    throw err;
   } finally {
     isSigningIn = false;
   }

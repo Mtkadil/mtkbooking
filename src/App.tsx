@@ -206,10 +206,15 @@ export default function App() {
   }, [googleConnected, staffDate, syncGoogleForDates]);
 
   const handleGoogleSignIn = async () => {
+    if (isLoggingInGoogle) return;
     setIsLoggingInGoogle(true);
     setBannerError(null);
     try {
-      const { user, accessToken } = await signInWithGoogleWorkspace();
+      const authResult = await signInWithGoogleWorkspace();
+      if (!authResult) {
+        return;
+      }
+      const { user, accessToken } = authResult;
       setGoogleUser(user);
       setGoogleConnected(true);
       const cals = await listGoogleCalendars(accessToken);

@@ -819,6 +819,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
               <GoogleSignInButton
                 onClick={onGoogleSignIn}
                 disabled={isLoggingInGoogle}
+                label={isLoggingInGoogle ? 'Accesso in corso...' : 'Sign in with Google'}
               />
             </div>
           ) : (
