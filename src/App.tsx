@@ -7,6 +7,17 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { StaffDashboardView } from './components/StaffDashboardView';
 import {
+  deleteBookingFromFirestore,
+  isAdminUser,
+  saveBookingToFirestore,
+  saveChairToFirestore,
+  saveReminderLogToFirestore,
+  saveReminderSettingsToFirestore,
+  seedInitialFirestoreStateIfEmpty,
+  subscribeFirestoreForAuthenticatedUser,
+  updateBookingInFirestore,
+} from './lib/firebaseClient';
+import {
   createGoogleCalendar,
   createGoogleCalendarEvent,
   deleteGoogleCalendarEvent,
@@ -131,6 +142,61 @@ export default function App() {
     );
     return () => unsubscribe();
   }, []);
+
+  // Firestore real-time listeners (strictly attached only after auth is ready and user is authenticated)
+  useEffect(() => {
+    if (!googleUser || !googleUser.emailVerified) return;
+
+    seedInitialFirestoreStateIfEmpty({
+      user: googleUser,
+      chairs: appState.chairs,
+      reminderSettings: appState.reminderSettings,
+    }).catch((err) => {
+      setBannerError(
+        err instanceof Error ? err.message : 'Errore inizializzazione Firestore.'
+      );
+    });
+
+    const unsubscribe = subscribeFirestoreForAuthenticatedUser({
+      user: googleUser,
+      onChairs: (fsChairs) => {
+        if (fsChairs.length > 0) {
+          setAppState((prev) => ({ ...prev, chairs: fsChairs }));
+        }
+      },
+      onBookings: (fsBookings) => {
+        if (fsBookings.length === 0) return;
+        setAppState((prev) => {
+          const byId = new Map(prev.bookings.map((b) => [b.id, b]));
+          for (const fb of fsBookings) {
+            byId.set(fb.id, fb);
+          }
+          return { ...prev, bookings: Array.from(byId.values()) };
+        });
+      },
+      onReminderSettings: (fsSettings) => {
+        setAppState((prev) => ({ ...prev, reminderSettings: fsSettings }));
+      },
+      onReminderLogs: (fsLogs) => {
+        if (fsLogs.length === 0) return;
+        setAppState((prev) => {
+          const byId = new Map(prev.reminderLogs.map((l) => [l.id, l]));
+          for (const fl of fsLogs) {
+            byId.set(fl.id, fl);
+          }
+          const merged = Array.from(byId.values()).sort((a, b) =>
+            b.sentAt.localeCompare(a.sentAt)
+          );
+          return { ...prev, reminderLogs: merged.slice(0, 100) };
+        });
+      },
+      onError: (err) => {
+        setBannerError(err.message);
+      },
+    });
+
+    return () => unsubscribe();
+  }, [googleUser]);
 
   const syncGoogleForDates = useCallback(
     async (datesToSync: string[], chairsOverride?: Chair[]) => {
@@ -257,7 +323,7 @@ export default function App() {
           textBody,
         });
 
-        await fetch('/api/reminders/log', {
+        const logRes = await fetch('/api/reminders/log', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -270,9 +336,15 @@ export default function App() {
             gmailMessageId: messageId,
           }),
         });
+        if (logRes.ok && googleUser && isAdminUser(googleUser)) {
+          const logJson = await logRes.json();
+          if (logJson.log) {
+            await saveReminderLogToFirestore(logJson.log, googleUser.uid);
+          }
+        }
         return true;
       } catch (err) {
-        await fetch('/api/reminders/log', {
+        const failRes = await fetch('/api/reminders/log', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -285,10 +357,18 @@ export default function App() {
             errorMessage: err instanceof Error ? err.message : 'Errore invio Gmail',
           }),
         });
+        if (failRes.ok && googleUser && isAdminUser(googleUser)) {
+          const failJson = await failRes.json();
+          if (failJson.log) {
+            await saveReminderLogToFirestore(failJson.log, googleUser.uid).catch(
+              () => {}
+            );
+          }
+        }
         return false;
       }
     },
-    [appState.chairs]
+    [appState.chairs, googleUser]
   );
 
   useEffect(() => {
@@ -436,6 +516,10 @@ export default function App() {
         }
       }
 
+      if (googleUser && googleUser.emailVerified) {
+        await saveBookingToFirestore(booking, googleUser.uid);
+      }
+
       await fetchState();
       return { booking, chair, emailDispatched };
     };
@@ -497,6 +581,13 @@ export default function App() {
         if (!res.ok) {
           throw new Error('Impossibile eliminare la prenotazione.');
         }
+        if (googleUser && googleUser.emailVerified) {
+          if (isAdminUser(googleUser)) {
+            await deleteBookingFromFirestore(booking.id);
+          } else {
+            await updateBookingInFirestore(booking.id, { status: 'cancelled' });
+          }
+        }
         await fetchState();
         setBannerSuccess(`Appuntamento ${booking.code} eliminato.`);
       },
@@ -555,6 +646,7 @@ export default function App() {
       const created = data.booking as Booking;
       const assignedChair = data.chair as Chair;
 
+      let savedStaffBooking = created;
       if (token) {
         const calendarId = assignedChair.googleCalendarId || 'primary';
         const gEvent = await createGoogleCalendarEvent({
@@ -563,7 +655,7 @@ export default function App() {
           booking: created,
           chair: assignedChair,
         });
-        await fetch(`/api/bookings/${created.id}`, {
+        const patchRes = await fetch(`/api/bookings/${created.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -572,6 +664,14 @@ export default function App() {
             googleHtmlLink: gEvent.htmlLink,
           }),
         });
+        if (patchRes.ok) {
+          const patchedJson = await patchRes.json();
+          savedStaffBooking = (patchedJson.booking as Booking) || created;
+        }
+      }
+
+      if (googleUser && googleUser.emailVerified) {
+        await saveBookingToFirestore(savedStaffBooking, googleUser.uid);
       }
 
       await fetchState();
@@ -610,6 +710,9 @@ export default function App() {
       body: JSON.stringify({ status: 'completed' }),
     });
     if (res.ok) {
+      if (googleUser && isAdminUser(googleUser)) {
+        await updateBookingInFirestore(booking.id, { status: 'completed' });
+      }
       await fetchState();
     }
   };
@@ -629,8 +732,12 @@ export default function App() {
     });
     if (res.ok) {
       const updated = await res.json();
+      const updatedChair = updated.chair as Chair;
+      if (googleUser && isAdminUser(googleUser)) {
+        await saveChairToFirestore(updatedChair);
+      }
       const nextChairs = appState.chairs.map((c) =>
-        c.id === chairId ? (updated.chair as Chair) : c
+        c.id === chairId ? updatedChair : c
       );
       await fetchState();
       if (calendarId) {
@@ -661,7 +768,7 @@ export default function App() {
             `Brera Barba — ${chair.name} (${chair.barberName})`,
             `Calendario appuntamenti ${chair.name} - ${chair.specialty}`
           );
-          await fetch(`/api/chairs/${chair.id}`, {
+          const chairUpdateRes = await fetch(`/api/chairs/${chair.id}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -669,6 +776,12 @@ export default function App() {
               googleCalendarName: created.summary,
             }),
           });
+          if (chairUpdateRes.ok && googleUser && isAdminUser(googleUser)) {
+            const updatedChairJson = await chairUpdateRes.json();
+            if (updatedChairJson.chair) {
+              await saveChairToFirestore(updatedChairJson.chair as Chair);
+            }
+          }
         }
         const refreshedList = await listGoogleCalendars(token);
         setGoogleCalendars(refreshedList);
@@ -743,22 +856,34 @@ export default function App() {
         confirmLabel: 'Attiva Invio Automatico',
         tone: 'primary',
         action: async () => {
-          await fetch('/api/settings/reminders', {
+          const settingsRes = await fetch('/api/settings/reminders', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(patch),
           });
+          if (settingsRes.ok && googleUser && isAdminUser(googleUser)) {
+            const settingsJson = await settingsRes.json();
+            if (settingsJson.reminderSettings) {
+              await saveReminderSettingsToFirestore(settingsJson.reminderSettings);
+            }
+          }
           await fetchState();
         },
       });
       return;
     }
 
-    await fetch('/api/settings/reminders', {
+    const settingsRes = await fetch('/api/settings/reminders', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
+    if (settingsRes.ok && googleUser && isAdminUser(googleUser)) {
+      const settingsJson = await settingsRes.json();
+      if (settingsJson.reminderSettings) {
+        await saveReminderSettingsToFirestore(settingsJson.reminderSettings);
+      }
+    }
     await fetchState();
   };
 

@@ -1,0 +1,220 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Identity & Validation Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mtkadil@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptionalNullableString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // Entity Validation Blueprints (synchronized with firebase-blueprint.json)
+    function isValidChair(data) {
+      return data.keys().hasAll([
+        'id', 'number', 'name', 'barberName', 'specialty', 'avatarUrl', 'active', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'number', 'name', 'barberName', 'specialty', 'avatarUrl',
+        'googleCalendarId', 'googleCalendarName', 'active', 'updatedAt'
+      ]) &&
+      data.id is string && data.id.size() <= 32 && data.id.matches('^(poltrona-1|poltrona-2|poltrona-3)$') &&
+      data.number is int && data.number >= 1 && data.number <= 3 &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+      data.barberName is string && data.barberName.size() >= 1 && data.barberName.size() <= 80 &&
+      data.specialty is string && data.specialty.size() >= 1 && data.specialty.size() <= 140 &&
+      data.avatarUrl is string && data.avatarUrl.size() <= 300 &&
+      isOptionalNullableString(data, 'googleCalendarId', 256) &&
+      isOptionalNullableString(data, 'googleCalendarName', 140) &&
+      data.active is bool &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+        'id', 'code', 'ownerId', 'chairId', 'serviceId', 'serviceName',
+        'durationMinutes', 'priceEur', 'date', 'startTime', 'endTime',
+        'clientName', 'clientEmail', 'clientPhone', 'notes',
+        'status', 'source', 'emailReminderOptIn', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'code', 'ownerId', 'chairId', 'serviceId', 'serviceName',
+        'durationMinutes', 'priceEur', 'date', 'startTime', 'endTime',
+        'clientName', 'clientEmail', 'clientPhone', 'notes',
+        'status', 'source', 'googleEventId', 'googleCalendarId', 'googleHtmlLink',
+        'emailReminderOptIn', 'createdAt', 'updatedAt'
+      ]) &&
+      data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.code is string && data.code.size() <= 16 && data.code.matches('^BB-[0-9]{3,5}$') &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.chairId is string && data.chairId.size() <= 32 && data.chairId in ['poltrona-1', 'poltrona-2', 'poltrona-3'] &&
+      data.serviceId is string && data.serviceId.size() >= 1 && data.serviceId.size() <= 64 && data.serviceId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 100 &&
+      data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 240 &&
+      data.priceEur is number && data.priceEur >= 0 && data.priceEur <= 1000 &&
+      data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      data.startTime is string && data.startTime.size() == 5 && data.startTime.matches('^(?:[01][0-9]|2[0-3]):[0-5][0-9]$') &&
+      data.endTime is string && data.endTime.size() == 5 && data.endTime.matches('^(?:[01][0-9]|2[0-3]):[0-5][0-9]$') &&
+      data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120 &&
+      data.clientEmail is string && data.clientEmail.size() <= 160 &&
+      data.clientPhone is string && data.clientPhone.size() <= 40 &&
+      data.notes is string && data.notes.size() <= 500 &&
+      data.status is string && data.status.size() <= 20 && data.status in ['confirmed', 'completed', 'cancelled', 'blocked'] &&
+      data.source is string && data.source.size() <= 20 && data.source in ['client_web', 'staff_walkin', 'staff_block', 'google_sync'] &&
+      isOptionalNullableString(data, 'googleEventId', 256) &&
+      isOptionalNullableString(data, 'googleCalendarId', 256) &&
+      isOptionalNullableString(data, 'googleHtmlLink', 500) &&
+      data.emailReminderOptIn is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidReminderSettings(data) {
+      return data.keys().hasAll([
+        'autoConfirmEmail', 'reminder24h', 'reminder2h', 'autoDispatchEnabled', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'autoConfirmEmail', 'reminder24h', 'reminder2h', 'autoDispatchEnabled', 'updatedAt'
+      ]) &&
+      data.autoConfirmEmail is bool &&
+      data.reminder24h is bool &&
+      data.reminder2h is bool &&
+      data.autoDispatchEnabled is bool &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidReminderLog(data) {
+      return data.keys().hasAll([
+        'id', 'bookingId', 'bookingCode', 'recipientEmail', 'clientName',
+        'type', 'status', 'createdByUid', 'sentAt'
+      ]) && data.keys().hasOnly([
+        'id', 'bookingId', 'bookingCode', 'recipientEmail', 'clientName',
+        'type', 'status', 'gmailMessageId', 'errorMessage', 'createdByUid', 'sentAt'
+      ]) &&
+      data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.bookingId is string && data.bookingId.size() >= 1 && data.bookingId.size() <= 128 && data.bookingId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.bookingCode is string && data.bookingCode.size() <= 16 && data.bookingCode.matches('^BB-[0-9]{3,5}$') &&
+      data.recipientEmail is string && data.recipientEmail.size() <= 160 &&
+      data.clientName is string && data.clientName.size() <= 120 &&
+      data.type is string && data.type.size() <= 32 && data.type in ['confirmation', 'reminder_24h', 'reminder_2h'] &&
+      data.status is string && data.status.size() <= 16 && data.status in ['sent', 'failed'] &&
+      isOptionalNullableString(data, 'gmailMessageId', 256) &&
+      isOptionalNullableString(data, 'errorMessage', 500) &&
+      data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 && data.createdByUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.sentAt is timestamp;
+    }
+
+    // Chairs configuration (non-PII; readable by signed-in users for active chairs, writable only by admin)
+    match /chairs/{chairId} {
+      allow get: if isVerifiedUser() && isValidId(chairId) && (existing().active == true || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.active == true || isAdmin());
+      allow create: if isAdmin() && isValidId(chairId) && isValidChair(incoming()) &&
+        incoming().id == chairId && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(chairId) && isValidChair(incoming()) &&
+        incoming().id == existing().id && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'barberName', 'specialty', 'googleCalendarId', 'googleCalendarName', 'active', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Bookings & Staff Blocks (strict PII isolation: ownerId or verified admin only)
+    match /bookings/{bookingId} {
+      allow get: if isVerifiedUser() && isValidId(bookingId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.ownerId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(bookingId) && isValidBooking(incoming()) &&
+        incoming().id == bookingId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (incoming().status == 'confirmed' && incoming().source == 'client_web') ||
+          isAdmin()
+        );
+      allow update: if isVerifiedUser() && isValidId(bookingId) && isValidBooking(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Client cancels their own confirmed booking (Terminal State Locking)
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'confirmed' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action: Admin updates status, notes, or Google Calendar linkage
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'notes', 'googleEventId', 'googleCalendarId', 'googleHtmlLink', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // Staff Reminder Settings (admin-only)
+    match /settings/{settingId} {
+      allow get: if isAdmin() && isValidId(settingId);
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(settingId) && isValidReminderSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(settingId) && isValidReminderSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'autoConfirmEmail', 'reminder24h', 'reminder2h', 'autoDispatchEnabled', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Reminder Email Logs (contains recipient PII — admin-only, append-only)
+    match /reminderLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidReminderLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().sentAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Admin Allowlist (immutable from client SDK to prevent privilege escalation)
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+  }
+}

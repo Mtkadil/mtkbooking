@@ -1,0 +1,387 @@
+{
+  "entities": {
+    "Chair": {
+      "title": "Chair",
+      "description": "Configurazione di una delle 3 poltrone del salone Brera Barba e mappatura Google Calendar.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(poltrona-1|poltrona-2|poltrona-3)$",
+          "maxLength": 32,
+          "description": "Identificativo univoco della poltrona."
+        },
+        "number": {
+          "type": "integer",
+          "description": "Numero della poltrona (1, 2 o 3)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Nome visualizzato della poltrona."
+        },
+        "barberName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome del barbiere assegnato."
+        },
+        "specialty": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Specialità del barbiere."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Percorso asset immagine barbiere."
+        },
+        "googleCalendarId": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "ID calendario Google associato oppure null."
+        },
+        "googleCalendarName": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Nome calendario Google associato oppure null."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Indica se la poltrona è attiva."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server ultimo aggiornamento."
+        }
+      },
+      "required": [
+        "id",
+        "number",
+        "name",
+        "barberName",
+        "specialty",
+        "avatarUrl",
+        "active",
+        "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Appuntamento cliente, walk-in o blocco staff su una delle 3 poltrone.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "ID documento prenotazione."
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^BB-[0-9]{3,5}$",
+          "maxLength": 16,
+          "description": "Codice prenotazione leggibile."
+        },
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "UID Firebase dell'utente creatore."
+        },
+        "chairId": {
+          "type": "string",
+          "enum": ["poltrona-1", "poltrona-2", "poltrona-3"],
+          "maxLength": 32,
+          "description": "Poltrona assegnata."
+        },
+        "serviceId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 64,
+          "description": "ID servizio prenotato."
+        },
+        "serviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Nome servizio."
+        },
+        "durationMinutes": {
+          "type": "integer",
+          "description": "Durata in minuti (15..240)."
+        },
+        "priceEur": {
+          "type": "number",
+          "description": "Prezzo in EUR."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10,
+          "description": "Data YYYY-MM-DD."
+        },
+        "startTime": {
+          "type": "string",
+          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+          "maxLength": 5,
+          "description": "Orario inizio HH:MM."
+        },
+        "endTime": {
+          "type": "string",
+          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+          "maxLength": 5,
+          "description": "Orario fine HH:MM."
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nominativo cliente (PII)."
+        },
+        "clientEmail": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Email cliente (PII)."
+        },
+        "clientPhone": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Telefono cliente (PII)."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Note appuntamento."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "completed", "cancelled", "blocked"],
+          "maxLength": 20,
+          "description": "Stato prenotazione."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["client_web", "staff_walkin", "staff_block", "google_sync"],
+          "maxLength": 20,
+          "description": "Canale di origine."
+        },
+        "googleEventId": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "ID evento Google Calendar."
+        },
+        "googleCalendarId": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "ID calendario Google dell'evento."
+        },
+        "googleHtmlLink": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "URL Google Calendar evento."
+        },
+        "emailReminderOptIn": {
+          "type": "boolean",
+          "description": "Consenso email promemoria."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server creazione."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server aggiornamento."
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "ownerId",
+        "chairId",
+        "serviceId",
+        "serviceName",
+        "durationMinutes",
+        "priceEur",
+        "date",
+        "startTime",
+        "endTime",
+        "clientName",
+        "clientEmail",
+        "clientPhone",
+        "notes",
+        "status",
+        "source",
+        "emailReminderOptIn",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReminderSettings": {
+      "title": "ReminderSettings",
+      "description": "Impostazioni invio email di conferma e promemoria Gmail.",
+      "type": "object",
+      "properties": {
+        "autoConfirmEmail": {
+          "type": "boolean",
+          "description": "Invio email conferma immediata."
+        },
+        "reminder24h": {
+          "type": "boolean",
+          "description": "Promemoria 24 ore prima."
+        },
+        "reminder2h": {
+          "type": "boolean",
+          "description": "Promemoria 2 ore prima."
+        },
+        "autoDispatchEnabled": {
+          "type": "boolean",
+          "description": "Invio automatico in background."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server ultimo aggiornamento."
+        }
+      },
+      "required": [
+        "autoConfirmEmail",
+        "reminder24h",
+        "reminder2h",
+        "autoDispatchEnabled",
+        "updatedAt"
+      ]
+    },
+    "ReminderLog": {
+      "title": "ReminderLog",
+      "description": "Registro storico invii email Gmail (PII isolata per staff).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "ID log promemoria."
+        },
+        "bookingId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "ID prenotazione associata."
+        },
+        "bookingCode": {
+          "type": "string",
+          "pattern": "^BB-[0-9]{3,5}$",
+          "maxLength": 16,
+          "description": "Codice prenotazione."
+        },
+        "recipientEmail": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Indirizzo destinatario (PII)."
+        },
+        "clientName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Nominativo destinatario (PII)."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["confirmation", "reminder_24h", "reminder_2h"],
+          "maxLength": 32,
+          "description": "Tipologia notifica."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["sent", "failed"],
+          "maxLength": 16,
+          "description": "Esito invio."
+        },
+        "gmailMessageId": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "ID messaggio Gmail oppure null."
+        },
+        "errorMessage": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Eventuale messaggio errore."
+        },
+        "createdByUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "UID staff che ha registrato l'invio."
+        },
+        "sentAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server invio."
+        }
+      },
+      "required": [
+        "id",
+        "bookingId",
+        "bookingCode",
+        "recipientEmail",
+        "clientName",
+        "type",
+        "status",
+        "createdByUid",
+        "sentAt"
+      ]
+    },
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Documento di controllo ruolo staff/admin autorizzato.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "UID utente staff."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Email utente staff."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16,
+          "description": "Ruolo amministratore."
+        }
+      },
+      "required": ["uid", "email", "role"]
+    }
+  },
+  "firestore": {
+    "/chairs/{chairId}": {
+      "schema": { "$ref": "#/entities/Chair" },
+      "description": "Configurazione delle 3 poltrone e mappatura Google Calendar."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Prenotazioni e blocchi delle 3 poltrone isolati per ownerId e admin."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/ReminderSettings" },
+      "description": "Impostazioni invio promemoria email accessibili solo allo staff admin."
+    },
+    "/reminderLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ReminderLog" },
+      "description": "Log delle email di promemoria inviate tramite Gmail, accessibili solo allo staff admin."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Registro dei profili staff con privilegi amministrativi."
+    }
+  }
+}

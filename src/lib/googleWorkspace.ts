@@ -1,12 +1,10 @@
-import { initializeApp, getApps } from 'firebase/app';
 import {
-  getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
   type User,
 } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { auth } from './firebaseClient';
 import type { Booking, BusyInterval, Chair, ChairId } from './types';
 import { timeToMinutes } from './scheduler';
 
@@ -16,9 +14,6 @@ export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.calendars',
   'https://www.googleapis.com/auth/gmail.send',
 ] as const;
-
-const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-const auth = getAuth(app);
 
 const provider = new GoogleAuthProvider();
 for (const scope of WORKSPACE_SCOPES) {
