@@ -10,7 +10,6 @@ import {
   createGoogleCalendar,
   createGoogleCalendarEvent,
   deleteGoogleCalendarEvent,
-  fetchGoogleCalendarBusyIntervals,
   getInMemoryAccessToken,
   initGoogleAuth,
   listGoogleCalendars,
@@ -142,22 +141,40 @@ export default function App() {
       const mappedChairs = chairsList.filter((c) => Boolean(c.googleCalendarId));
       if (mappedChairs.length === 0) return;
 
+      const timeZone =
+        Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
+
       setIsSyncingGoogle(true);
       try {
         const nextBusy: Record<string, BusyInterval[]> = {};
         for (const dateISO of datesToSync) {
-          const allForDay: BusyInterval[] = [];
-          for (const chair of mappedChairs) {
-            if (!chair.googleCalendarId) continue;
-            const { busy } = await fetchGoogleCalendarBusyIntervals({
-              accessToken: token,
-              calendarId: chair.googleCalendarId,
-              chairId: chair.id,
-              dateISO,
-            });
-            allForDay.push(...busy);
+          const url = new URL('/api/availability', window.location.origin);
+          url.searchParams.set('date', dateISO);
+          url.searchParams.set('timeZone', timeZone);
+
+          const res = await fetch(url.toString(), {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          });
+
+          if (res.status === 401) {
+            await signOutGoogleWorkspace();
+            setGoogleUser(null);
+            setGoogleConnected(false);
+            setGoogleCalendars([]);
+            throw new Error(
+              'Sessione Google scaduta: accedi nuovamente per sincronizzare Google Calendar.'
+            );
           }
-          nextBusy[dateISO] = allForDay;
+
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(
+              data.error || 'Errore durante la sincronizzazione con Google Calendar.'
+            );
+          }
+          nextBusy[dateISO] = (data.externalBusy || []) as BusyInterval[];
         }
         setExternalBusyByDate((prev) => ({ ...prev, ...nextBusy }));
         setLastSyncedAt(new Date().toISOString());
@@ -345,12 +362,22 @@ export default function App() {
       chair: Chair;
       emailDispatched: boolean;
     }> => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const timeZone =
+        Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
+
       const res = await fetch('/api/bookings', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           ...input,
           source: 'client_web',
+          timeZone,
         }),
       });
       const data = await res.json();
@@ -487,9 +514,18 @@ export default function App() {
     const chair = appState.chairs.find((c) => c.id === input.chairId);
 
     const saveStaffEntry = async () => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const timeZone =
+        Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
+
       const res = await fetch('/api/bookings', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           serviceId: input.serviceId,
           preferredChairId: input.chairId,
@@ -503,6 +539,7 @@ export default function App() {
           source: input.isBlock ? 'staff_block' : 'staff_walkin',
           durationOverrideMinutes: input.durationMinutes,
           emailReminderOptIn: Boolean(input.clientEmail),
+          timeZone,
         }),
       });
       const data = await res.json();

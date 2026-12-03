@@ -1,7 +1,15 @@
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
+import {
+  buildAvailabilityResponse,
+  extractBearerToken,
+  GoogleCalendarAuthError,
+  queryGoogleCalendarsForDate,
+  verifySlotAvailabilityForBooking,
+} from './src/lib/backendAvailability';
 import {
   DEFAULT_CHAIRS,
   DEFAULT_REMINDER_SETTINGS,
@@ -9,12 +17,12 @@ import {
   DEFAULT_SHOP_HOURS,
   formatDateISO,
   minutesToTime,
-  pickBestChairForSlot,
   timeToMinutes,
 } from './src/lib/scheduler';
 import type {
   AppStatePayload,
   Booking,
+  BusyInterval,
   Chair,
   ChairId,
   ReminderLog,
@@ -186,6 +194,70 @@ async function startServer() {
 
   let state = loadStore();
   const sseClients = new Set<express.Response>();
+  const googleBusyCache = new Map<
+    string,
+    { busy: BusyInterval[]; syncedAtMs: number }
+  >();
+  const GOOGLE_CACHE_TTL_MS = 60_000;
+
+  function resolveSafeTimeZone(rawTz: unknown): string {
+    if (typeof rawTz !== 'string' || !rawTz.trim()) return 'Europe/Rome';
+    try {
+      Intl.DateTimeFormat(undefined, { timeZone: rawTz.trim() });
+      return rawTz.trim();
+    } catch {
+      return 'Europe/Rome';
+    }
+  }
+
+  function isValidDateISO(val: unknown): val is string {
+    return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val);
+  }
+
+  function isValidTimeHHMM(val: unknown): val is string {
+    return typeof val === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(val);
+  }
+
+  function isValidChairPreference(val: unknown): val is ChairId | 'any' {
+    return (
+      val === 'any' ||
+      val === 'poltrona-1' ||
+      val === 'poltrona-2' ||
+      val === 'poltrona-3'
+    );
+  }
+
+  async function resolveGoogleBusyForDate(
+    dateISO: string,
+    timeZone: string,
+    bearerToken: string | null
+  ): Promise<{ busy: BusyInterval[]; googleSynced: boolean }> {
+    const hasMappedCalendars = state.chairs.some(
+      (c) => c.active && Boolean(c.googleCalendarId)
+    );
+
+    if (bearerToken && hasMappedCalendars) {
+      const { busyIntervals } = await queryGoogleCalendarsForDate({
+        accessToken: bearerToken,
+        chairs: state.chairs,
+        dateISO,
+        timeZone,
+        shopHours: state.shopHours,
+      });
+      googleBusyCache.set(dateISO, {
+        busy: busyIntervals,
+        syncedAtMs: Date.now(),
+      });
+      return { busy: busyIntervals, googleSynced: true };
+    }
+
+    const cached = googleBusyCache.get(dateISO);
+    if (cached && Date.now() - cached.syncedAtMs <= GOOGLE_CACHE_TTL_MS) {
+      return { busy: cached.busy, googleSynced: true };
+    }
+
+    return { busy: [], googleSynced: false };
+  }
 
   function broadcastUpdate(reason: string) {
     const payload = JSON.stringify({
@@ -226,7 +298,82 @@ async function startServer() {
     res.json(state);
   });
 
-  app.post('/api/bookings', (req, res) => {
+  app.get('/api/availability', async (req, res) => {
+    const {
+      date,
+      serviceId,
+      durationMinutes: rawDuration,
+      chairId = 'any',
+      timeZone: rawTimeZone,
+      minStartMinutes: rawMinStart,
+    } = req.query;
+
+    if (!isValidDateISO(date)) {
+      res.status(400).json({ error: 'Parametro date non valido (atteso YYYY-MM-DD).' });
+      return;
+    }
+
+    if (!isValidChairPreference(chairId)) {
+      res.status(400).json({ error: 'Parametro chairId non valido.' });
+      return;
+    }
+
+    const service =
+      typeof serviceId === 'string'
+        ? state.services.find((s) => s.id === serviceId)
+        : undefined;
+    const durationMinutes =
+      Number(rawDuration) > 0 && Number(rawDuration) <= 240
+        ? Math.round(Number(rawDuration))
+        : service?.durationMinutes || 30;
+
+    const minStartMinutes =
+      rawMinStart !== undefined && !Number.isNaN(Number(rawMinStart))
+        ? Number(rawMinStart)
+        : null;
+
+    const timeZone = resolveSafeTimeZone(rawTimeZone);
+    const bearerToken = extractBearerToken(req.headers.authorization);
+
+    try {
+      const { busy, googleSynced } = await resolveGoogleBusyForDate(
+        date,
+        timeZone,
+        bearerToken
+      );
+
+      const responsePayload = buildAvailabilityResponse({
+        dateISO: date,
+        durationMinutes,
+        preferredChairId: chairId,
+        chairs: state.chairs,
+        bookings: state.bookings,
+        googleBusyIntervals: busy,
+        shopHours: state.shopHours,
+        googleSynced,
+        minStartMinutes,
+      });
+
+      res.json({
+        ...responsePayload,
+        mappedChairsCount: state.chairs.filter((c) => Boolean(c.googleCalendarId)).length,
+      });
+    } catch (err) {
+      if (err instanceof GoogleCalendarAuthError) {
+        googleBusyCache.delete(date);
+        res.status(401).json({ error: err.message, code: 'GOOGLE_AUTH_REQUIRED' });
+        return;
+      }
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Errore durante la verifica disponibilità su Google Calendar.',
+      });
+    }
+  });
+
+  app.post('/api/bookings', async (req, res) => {
     const body = req.body || {};
     const {
       serviceId,
@@ -244,10 +391,21 @@ async function startServer() {
       googleEventId = null,
       googleCalendarId = null,
       googleHtmlLink = null,
+      timeZone: rawTimeZone,
     } = body;
 
-    if (!date || !startTime || !clientName || !String(clientName).trim()) {
-      res.status(400).json({ error: 'Data, orario e nominativo sono obbligatori.' });
+    if (!isValidDateISO(date) || !isValidTimeHHMM(startTime)) {
+      res.status(400).json({ error: 'Formato data (YYYY-MM-DD) o orario (HH:MM) non valido.' });
+      return;
+    }
+
+    if (!isValidChairPreference(preferredChairId)) {
+      res.status(400).json({ error: 'Poltrona selezionata non valida.' });
+      return;
+    }
+
+    if (!clientName || !String(clientName).trim()) {
+      res.status(400).json({ error: 'Il nominativo è obbligatorio.' });
       return;
     }
 
@@ -273,28 +431,71 @@ async function startServer() {
       return;
     }
 
-    const durationMinutes = Number(durationOverrideMinutes) || service.durationMinutes;
-    const assignedChair = pickBestChairForSlot({
-      dateISO: String(date),
-      startTime: String(startTime),
-      durationMinutes,
-      preferredChairId: preferredChairId as ChairId | 'any',
-      chairs: state.chairs,
-      bookings: state.bookings,
-    });
+    const durationMinutes =
+      Number(durationOverrideMinutes) > 0 && Number(durationOverrideMinutes) <= 240
+        ? Math.round(Number(durationOverrideMinutes))
+        : service.durationMinutes;
 
-    if (!assignedChair) {
-      res.status(409).json({
+    const timeZone = resolveSafeTimeZone(rawTimeZone);
+    const bearerToken = extractBearerToken(req.headers.authorization);
+
+    let googleBusyIntervals: BusyInterval[] = [];
+    let googleSynced = false;
+    try {
+      const resolved = await resolveGoogleBusyForDate(date, timeZone, bearerToken);
+      googleBusyIntervals = resolved.busy;
+      googleSynced = resolved.googleSynced;
+    } catch (err) {
+      if (err instanceof GoogleCalendarAuthError) {
+        googleBusyCache.delete(date);
+        res.status(401).json({ error: err.message, code: 'GOOGLE_AUTH_REQUIRED' });
+        return;
+      }
+      res.status(502).json({
         error:
-          'Lo slot selezionato non è più disponibile sulla poltrona scelta. Aggiorna gli orari.',
+          err instanceof Error
+            ? err.message
+            : 'Impossibile verificare la disponibilità su Google Calendar.',
       });
       return;
     }
 
-    const startMin = timeToMinutes(String(startTime));
+    const slotCheck = verifySlotAvailabilityForBooking({
+      dateISO: date,
+      startTime,
+      durationMinutes,
+      preferredChairId,
+      chairs: state.chairs,
+      bookings: state.bookings,
+      googleBusyIntervals,
+      shopHours: state.shopHours,
+    });
+
+    if (!slotCheck.allowed || !slotCheck.assignedChair) {
+      const statusCode =
+        slotCheck.reason === 'shop_closed' || slotCheck.reason === 'outside_hours'
+          ? 400
+          : 409;
+      res.status(statusCode).json({
+        error:
+          slotCheck.errorMessage ||
+          'Nessuna poltrona disponibile nella fascia oraria richiesta.',
+        reason: slotCheck.reason,
+        googleSynced,
+      });
+      return;
+    }
+
+    const assignedChair = slotCheck.assignedChair;
+    const startMin = timeToMinutes(startTime);
     const endTime = minutesToTime(startMin + durationMinutes);
     const nowISO = new Date().toISOString();
     const randomCode = `BB-${Math.floor(500 + Math.random() * 499)}`;
+
+    const safeHtmlLink =
+      typeof googleHtmlLink === 'string' && googleHtmlLink.startsWith('https://')
+        ? googleHtmlLink
+        : null;
 
     const newBooking: Booking = {
       id: `bk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -304,8 +505,8 @@ async function startServer() {
       serviceName: service.name,
       durationMinutes,
       priceEur: service.priceEur,
-      date: String(date),
-      startTime: String(startTime),
+      date,
+      startTime,
       endTime,
       clientName: String(clientName).trim(),
       clientEmail: String(clientEmail).trim(),
@@ -315,7 +516,7 @@ async function startServer() {
       source,
       googleEventId,
       googleCalendarId,
-      googleHtmlLink,
+      googleHtmlLink: safeHtmlLink,
       emailReminderOptIn: Boolean(emailReminderOptIn),
       createdAt: nowISO,
       updatedAt: nowISO,
@@ -325,7 +526,11 @@ async function startServer() {
     saveStore(state);
     broadcastUpdate('booking_created');
 
-    res.status(201).json({ booking: newBooking, chair: assignedChair });
+    res.status(201).json({
+      booking: newBooking,
+      chair: assignedChair,
+      googleSynced,
+    });
   });
 
   app.patch('/api/bookings/:id', (req, res) => {
@@ -339,6 +544,14 @@ async function startServer() {
     const current = state.bookings[idx];
     const patch = req.body || {};
 
+    const safeHtmlLink =
+      patch.googleHtmlLink === null
+        ? null
+        : typeof patch.googleHtmlLink === 'string' &&
+            patch.googleHtmlLink.startsWith('https://')
+          ? patch.googleHtmlLink
+          : current.googleHtmlLink;
+
     const updated: Booking = {
       ...current,
       status: patch.status ?? current.status,
@@ -349,8 +562,7 @@ async function startServer() {
         patch.googleCalendarId !== undefined
           ? patch.googleCalendarId
           : current.googleCalendarId,
-      googleHtmlLink:
-        patch.googleHtmlLink !== undefined ? patch.googleHtmlLink : current.googleHtmlLink,
+      googleHtmlLink: safeHtmlLink,
       updatedAt: new Date().toISOString(),
     };
 
@@ -381,6 +593,23 @@ async function startServer() {
       return;
     }
     const patch = req.body || {};
+
+    let nextCalendarId = state.chairs[idx].googleCalendarId;
+    if (patch.googleCalendarId !== undefined) {
+      if (patch.googleCalendarId === null || patch.googleCalendarId === '') {
+        nextCalendarId = null;
+      } else if (
+        typeof patch.googleCalendarId === 'string' &&
+        !/[\s/?#\\]/.test(patch.googleCalendarId) &&
+        !patch.googleCalendarId.includes('..')
+      ) {
+        nextCalendarId = patch.googleCalendarId;
+      } else {
+        res.status(400).json({ error: 'Identificativo calendario Google non valido.' });
+        return;
+      }
+    }
+
     const updated: Chair = {
       ...state.chairs[idx],
       barberName:
@@ -391,10 +620,7 @@ async function startServer() {
         patch.specialty !== undefined
           ? String(patch.specialty)
           : state.chairs[idx].specialty,
-      googleCalendarId:
-        patch.googleCalendarId !== undefined
-          ? patch.googleCalendarId
-          : state.chairs[idx].googleCalendarId,
+      googleCalendarId: nextCalendarId,
       googleCalendarName:
         patch.googleCalendarName !== undefined
           ? patch.googleCalendarName
@@ -402,6 +628,7 @@ async function startServer() {
       active: patch.active !== undefined ? Boolean(patch.active) : state.chairs[idx].active,
     };
     state.chairs[idx] = updated;
+    googleBusyCache.clear();
     saveStore(state);
     broadcastUpdate('chair_updated');
     res.json({ chair: updated });
@@ -454,9 +681,14 @@ async function startServer() {
     res.status(201).json({ log: entry });
   });
 
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -468,7 +700,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Brera Barba server in ascolto su http://localhost:${PORT}`);
   });
 }
