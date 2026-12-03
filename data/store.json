@@ -1,0 +1,197 @@
+{
+  "chairs": [
+    {
+      "id": "poltrona-1",
+      "number": 1,
+      "name": "Poltrona 1",
+      "barberName": "Marco Rinaldi",
+      "specialty": "Taglio Classico & Barba Sartoriale",
+      "avatarUrl": "/src/assets/images/barber_marco_1796333191433.jpg",
+      "googleCalendarId": null,
+      "googleCalendarName": null,
+      "active": true
+    },
+    {
+      "id": "poltrona-2",
+      "number": 2,
+      "name": "Poltrona 2",
+      "barberName": "Luca Ferretti",
+      "specialty": "Fade Moderni & Styling",
+      "avatarUrl": "/src/assets/images/barber_luca_1796333192214.jpg",
+      "googleCalendarId": null,
+      "googleCalendarName": null,
+      "active": true
+    },
+    {
+      "id": "poltrona-3",
+      "number": 3,
+      "name": "Poltrona 3",
+      "barberName": "Matteo Conti",
+      "specialty": "Rasatura Tradizionale & Crop",
+      "avatarUrl": "/src/assets/images/barber_matteo_1796333191945.jpg",
+      "googleCalendarId": null,
+      "googleCalendarName": null,
+      "active": true
+    }
+  ],
+  "services": [
+    {
+      "id": "taglio-sartoriale",
+      "name": "Taglio Sartoriale",
+      "durationMinutes": 30,
+      "priceEur": 28,
+      "description": "Consulenza, taglio forbice e macchinetta, lavaggio e styling."
+    },
+    {
+      "id": "barba-panno",
+      "name": "Barba & Panno Caldo",
+      "durationMinutes": 30,
+      "priceEur": 22,
+      "description": "Definizione contorni a rasoio, panno caldo agli oli essenziali e balsamo."
+    },
+    {
+      "id": "completo",
+      "name": "Taglio + Barba Completo",
+      "durationMinutes": 60,
+      "priceEur": 45,
+      "description": "Trattamento completo capelli e barba con doppio panno caldo."
+    },
+    {
+      "id": "rasatura",
+      "name": "Rasatura Tradizionale",
+      "durationMinutes": 45,
+      "priceEur": 32,
+      "description": "Rasatura integrale a mano libera con schiuma calda e lozione lenitiva."
+    },
+    {
+      "id": "rifinitura",
+      "name": "Rifinitura Rapida",
+      "durationMinutes": 15,
+      "priceEur": 15,
+      "description": "Ritocco basette, collo e contorno barba tra un taglio e il successivo."
+    }
+  ],
+  "bookings": [
+    {
+      "id": "seed-1",
+      "code": "BB-401",
+      "chairId": "poltrona-1",
+      "serviceId": "taglio-sartoriale",
+      "serviceName": "Taglio Sartoriale",
+      "durationMinutes": 30,
+      "priceEur": 28,
+      "date": "2026-12-03",
+      "startTime": "10:00",
+      "endTime": "10:30",
+      "clientName": "Alessandro Bianchi",
+      "clientEmail": "a.bianchi@example.it",
+      "clientPhone": "+39 347 8120394",
+      "notes": "Sfumatura media, riga laterale sinistra",
+      "status": "confirmed",
+      "source": "client_web",
+      "emailReminderOptIn": true,
+      "createdAt": "2026-12-03T21:30:59.820Z",
+      "updatedAt": "2026-12-03T21:30:59.820Z"
+    },
+    {
+      "id": "seed-2",
+      "code": "BB-402",
+      "chairId": "poltrona-2",
+      "serviceId": "completo",
+      "serviceName": "Taglio + Barba Completo",
+      "durationMinutes": 60,
+      "priceEur": 45,
+      "date": "2026-12-03",
+      "startTime": "11:00",
+      "endTime": "12:00",
+      "clientName": "Federico Moretti",
+      "clientEmail": "f.moretti@example.it",
+      "clientPhone": "+39 339 5041128",
+      "notes": "Panno caldo doppio, olio al cedro",
+      "status": "confirmed",
+      "source": "client_web",
+      "emailReminderOptIn": true,
+      "createdAt": "2026-12-03T21:30:59.820Z",
+      "updatedAt": "2026-12-03T21:30:59.820Z"
+    },
+    {
+      "id": "seed-3",
+      "code": "BB-403",
+      "chairId": "poltrona-3",
+      "serviceId": "rasatura",
+      "serviceName": "Rasatura Tradizionale",
+      "durationMinutes": 45,
+      "priceEur": 32,
+      "date": "2026-12-03",
+      "startTime": "15:00",
+      "endTime": "15:45",
+      "clientName": "Lorenzo Galli",
+      "clientEmail": "l.galli@example.it",
+      "clientPhone": "+39 348 9201455",
+      "notes": "Pelle sensibile",
+      "status": "confirmed",
+      "source": "staff_walkin",
+      "emailReminderOptIn": true,
+      "createdAt": "2026-12-03T21:30:59.820Z",
+      "updatedAt": "2026-12-03T21:30:59.820Z"
+    },
+    {
+      "id": "seed-4",
+      "code": "BB-404",
+      "chairId": "poltrona-1",
+      "serviceId": "barba-panno",
+      "serviceName": "Barba & Panno Caldo",
+      "durationMinutes": 30,
+      "priceEur": 22,
+      "date": "2026-12-04",
+      "startTime": "10:30",
+      "endTime": "11:00",
+      "clientName": "Davide Esposito",
+      "clientEmail": "d.esposito@example.it",
+      "clientPhone": "+39 331 6678910",
+      "notes": "",
+      "status": "confirmed",
+      "source": "client_web",
+      "emailReminderOptIn": true,
+      "createdAt": "2026-12-03T21:30:59.820Z",
+      "updatedAt": "2026-12-03T21:30:59.820Z"
+    },
+    {
+      "id": "seed-5",
+      "code": "BB-405",
+      "chairId": "poltrona-2",
+      "serviceId": "taglio-sartoriale",
+      "serviceName": "Taglio Sartoriale",
+      "durationMinutes": 30,
+      "priceEur": 28,
+      "date": "2026-12-04",
+      "startTime": "14:30",
+      "endTime": "15:00",
+      "clientName": "Simone De Luca",
+      "clientEmail": "s.deluca@example.it",
+      "clientPhone": "+39 340 2198374",
+      "notes": "Taper fade basso",
+      "status": "confirmed",
+      "source": "client_web",
+      "emailReminderOptIn": true,
+      "createdAt": "2026-12-03T21:30:59.820Z",
+      "updatedAt": "2026-12-03T21:30:59.820Z"
+    }
+  ],
+  "reminderLogs": [],
+  "reminderSettings": {
+    "autoConfirmEmail": true,
+    "reminder24h": true,
+    "reminder2h": true,
+    "autoDispatchEnabled": false
+  },
+  "shopHours": {
+    "openTime": "09:00",
+    "closeTime": "20:00",
+    "slotStepMinutes": 30,
+    "closedWeekdays": [
+      0
+    ]
+  },
+  "lastUpdatedAt": "2026-12-03T21:33:11.672Z"
+}

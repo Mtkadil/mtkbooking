@@ -1,0 +1,6 @@
+{
+  "name": "Brera Barba",
+  "description": "PWA per prenotazioni barbiere a 3 poltrone sincronizzata in tempo reale con Google Calendar e promemoria email automatici.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
